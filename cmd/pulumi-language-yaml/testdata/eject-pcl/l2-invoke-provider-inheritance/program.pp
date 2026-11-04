@@ -1,8 +1,10 @@
+// This should use the explicit provider of parent.
 parentData = invoke("simple-invoke:index:myInvoke", {
 	value = "parent"
 }, {
 	parent = parent
 })
+// This should use the explicit provider that child inherited from parent.
 childData = invoke("simple-invoke:index:myInvoke", {
 	value = "child"
 }, {
@@ -22,6 +24,7 @@ resource parent "simple-invoke:index:StringResource" {
 	}
 }
 
+// This should inherit the explicit provider from parent.
 resource child "simple-invoke:index:StringResource" {
 	__logicalName = "child"
 	text = "child"

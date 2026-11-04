@@ -7,6 +7,7 @@ resources:
       text: parent
     options:
       provider: ${provider}
+  # This should inherit the explicit provider from parent.
   child:
     type: simple-invoke:StringResource
     properties:
@@ -14,6 +15,7 @@ resources:
     options:
       parent: ${parent}
 variables:
+  # This should use the explicit provider of parent.
   parentData:
     fn::invoke:
       function: simple-invoke:myInvoke
@@ -21,6 +23,7 @@ variables:
         value: parent
       options:
         parent: ${parent}
+  # This should use the explicit provider that child inherited from parent.
   childData:
     fn::invoke:
       function: simple-invoke:myInvoke
