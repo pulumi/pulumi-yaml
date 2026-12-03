@@ -1,0 +1,21 @@
+resources:
+  widget:
+    type: objectref:referencingFirst:Widget
+    properties:
+      settings:
+        name: widget
+  gadget:
+    type: objectref:referencingFirst:Gadget
+    properties:
+      widgetRef:
+        widget: ${widget}
+  alpha:
+    type: objectref:referencedFirst:Alpha
+    properties:
+      settings:
+        name: alpha
+  beta:
+    type: objectref:referencedFirst:Beta
+    properties:
+      alphaRef:
+        alpha: ${alpha}

@@ -1,0 +1,10 @@
+name: nested-failure
+version: 63.0.0
+runtime: yaml
+components:
+  Wrapper:
+    resources:
+      inner:
+        type: failingcomponent:index:Component
+        options:
+          version: 59.0.0

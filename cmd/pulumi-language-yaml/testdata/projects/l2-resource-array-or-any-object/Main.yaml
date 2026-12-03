@@ -1,0 +1,12 @@
+resources:
+  objectList:
+    type: array-or-any:ObjectList
+    properties:
+      values:
+        - itemName: first
+        - itemName: second
+  objectAny:
+    type: array-or-any:ObjectList
+    properties:
+      values:
+        any: true

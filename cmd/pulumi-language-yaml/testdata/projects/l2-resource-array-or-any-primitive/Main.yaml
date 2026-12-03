@@ -1,0 +1,13 @@
+resources:
+  stringList:
+    type: array-or-any:StringList
+    properties:
+      values:
+        - a
+        - b
+        - c
+  stringAny:
+    type: array-or-any:StringList
+    properties:
+      values:
+        any: true
