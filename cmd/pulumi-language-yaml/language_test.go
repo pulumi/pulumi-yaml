@@ -192,6 +192,10 @@ var expectedFailures = map[string]string{
 
 	"l1-operator-precedence": "Added by v3.273.0: *model.BinaryOpExpression; Unimplemented! Needed for ( (1 + 2)) * 3",
 	"l2-resource-exists":     "Added by v3.273.0: Unknown Function; YAML does not support fn::resourceExists",
+
+	"provider-nested-construct-failure": "Added by v3.279.0: Wrapper reports a secondary 'waiting for RPCs: " +
+		"resource monitor shut down' error; the Go SDK's provider.Construct does not suppress " +
+		"pulumi-error-already-reported errors (only pulumi.Run does)",
 }
 
 // Add test names here that are expected to fail the converter (eject) round-trip test.
