@@ -276,31 +276,36 @@ func MarshalYAML(n syntax.Node) (*yaml.Node, syntax.Diagnostics) {
 	return &yamlNode, diags
 }
 
-type yamlValue struct {
-	filename string
-	node     syntax.Node
-	tags     TagDecoder
-	diags    syntax.Diagnostics
-}
-
-func (v *yamlValue) UnmarshalYAML(n *yaml.Node) error {
-	v.node, v.diags = UnmarshalYAML(v.filename, n, v.tags)
-	return nil
-}
-
 // DecodeYAML decodes a YAML value from the given decoder into a syntax node. See UnmarshalYAML for mode details on the
 // decoding process.
+//
+// The comments of the YAML document move to the value of the document, because the syntax tree has no node for the
+// document. YAML attaches a comment at the start or the end of a file that a blank line separates from the value to
+// the document.
 func DecodeYAML(filename string, d *yaml.Decoder, tags TagDecoder) (*syntax.ObjectNode, syntax.Diagnostics) {
-	v := yamlValue{filename: filename, tags: tags}
-	if err := d.Decode(&v); err != nil {
+	var doc yaml.Node
+	if err := d.Decode(&doc); err != nil {
 		return nil, syntax.Diagnostics{syntax.Error(nil, err.Error(), "")}
 	}
-	obj, ok := v.node.(*syntax.ObjectNode)
+	value := doc.Content[0]
+	value.HeadComment = joinComments(doc.HeadComment, value.HeadComment)
+	value.FootComment = joinComments(value.FootComment, doc.FootComment)
+
+	node, diags := UnmarshalYAML(filename, value, tags)
+	obj, ok := node.(*syntax.ObjectNode)
 	if !ok {
 		return nil, syntax.Diagnostics{syntax.Error(nil,
 			fmt.Sprintf("Top level of '%s' must be an object", filename), "")}
 	}
-	return obj, v.diags
+	return obj, diags
+}
+
+// joinComments joins two YAML comments into one comment, with a blank line between them.
+func joinComments(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return strings.TrimRight(a, "\n") + "\n\n" + b
 }
 
 // EncodeYAML encodes a syntax node into YAML text using the given encoder. See MarshalYAML for mode details on the

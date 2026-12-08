@@ -55,21 +55,130 @@ func yamlComment(text string) pclsyntax.TriviaList {
 	return pclsyntax.TriviaList{pclsyntax.Comment{Lines: lines}}
 }
 
-// entryComments returns the comments of a YAML map entry as PCL comment trivia. YAML attaches the comments above an
-// entry and on the line of its key to the key node, and a comment after a scalar value to the value node.
+// entryComments returns the comments of a YAML map entry as PCL comment trivia. leading holds the comments that print
+// before the entry, and foot holds the comments that print after it.
 //
-// Foot comments are dropped: YAML attaches a comment block that is followed by a blank line to the entry above it, and
-// that entry can be emitted far from its YAML neighbors.
-func entryComments(key, value syntax.Node) pclsyntax.TriviaList {
-	var trivia pclsyntax.TriviaList
-	if n, ok := yamlNode(key); ok {
-		trivia = append(trivia, yamlComment(n.HeadComment)...)
-		trivia = append(trivia, yamlComment(n.LineComment)...)
+// YAML attaches the comments above an entry and on the line of its key to the key node, and a comment after a scalar
+// value to the value node. YAML attaches a comment block below an entry that ends at a blank line to the key node as a
+// foot comment.
+func (imp *importer) entryComments(key, value syntax.Node) (leading, foot pclsyntax.TriviaList) {
+	k, kok := yamlNode(key)
+	v, vok := yamlNode(value)
+	if kok {
+		leading = append(leading, imp.comments.entryHeads[k]...)
+		leading = append(leading, yamlComment(k.HeadComment)...)
+		leading = append(leading, yamlComment(k.LineComment)...)
 	}
-	if n, ok := yamlNode(value); ok {
-		trivia = append(trivia, yamlComment(n.LineComment)...)
+	if vok {
+		leading = append(leading, yamlComment(v.LineComment)...)
+		foot = append(foot, yamlComment(v.FootComment)...)
 	}
-	return trivia
+	if kok {
+		foot = append(foot, yamlComment(k.FootComment)...)
+		foot = append(foot, imp.comments.entryFeet[k]...)
+	}
+	return leading, foot
+}
+
+// elementComments returns the comments of a YAML sequence element as PCL comment trivia. leading holds the comments
+// that print before the element, and foot holds the comments that print after it.
+func elementComments(element syntax.Node) (leading, foot pclsyntax.TriviaList) {
+	if n, ok := yamlNode(element); ok {
+		leading = append(leading, yamlComment(n.HeadComment)...)
+		leading = append(leading, yamlComment(n.LineComment)...)
+		foot = yamlComment(n.FootComment)
+	}
+	return leading, foot
+}
+
+// templateSections are the top-level keys of a template whose entries the importer emits.
+var templateSections = []string{"configuration", "config", "variables", "resources", "outputs"}
+
+// templateComments holds the comments of a template that are not on an entry of a template section.
+type templateComments struct {
+	// head prints before the first item of the program, and foot prints after the last item.
+	head, foot pclsyntax.TriviaList
+	// entryHeads and entryFeet map the key node of a section entry to the comments that print before and after the
+	// entry.
+	entryHeads, entryFeet map[*yaml.Node]pclsyntax.TriviaList
+}
+
+// newTemplateComments collects the comments of the top level of a template.
+//
+// The comments above a section key and on its line print before the first entry of the section. YAML attaches a
+// comment block below a section that starts in the column of the section key to the section key, and that comment
+// prints after the last entry of the section. The comments of a top-level key that is not a section with entries,
+// such as `name`, and of its value print at the start of the program. The comments of the document print at the
+// start and the end of the program.
+func newTemplateComments(file *ast.TemplateDecl) templateComments {
+	c := templateComments{
+		entryHeads: map[*yaml.Node]pclsyntax.TriviaList{},
+		entryFeet:  map[*yaml.Node]pclsyntax.TriviaList{},
+	}
+	obj, ok := file.Syntax().(*syntax.ObjectNode)
+	if !ok {
+		return c
+	}
+	if doc, ok := yamlNode(obj); ok {
+		c.head = yamlComment(doc.HeadComment)
+		c.foot = yamlComment(doc.FootComment)
+	}
+	for i := 0; i < obj.Len(); i++ {
+		kvp := obj.Index(i)
+		key, kok := yamlNode(kvp.Key)
+		if !kok {
+			continue
+		}
+		head := slices.Concat(yamlComment(key.HeadComment), yamlComment(key.LineComment))
+		foot := yamlComment(key.FootComment)
+
+		section, ok := kvp.Value.(*syntax.ObjectNode)
+		if !ok || section.Len() == 0 || !slices.Contains(templateSections, kvp.Key.Value()) {
+			if value, ok := yamlNode(kvp.Value); ok {
+				head = slices.Concat(head, nodeComments(value))
+			}
+			c.head = slices.Concat(c.head, head, foot)
+			continue
+		}
+		first, fok := yamlNode(section.Index(0).Key)
+		last, lok := yamlNode(section.Index(section.Len() - 1).Key)
+		if fok {
+			c.entryHeads[first] = head
+		}
+		if lok {
+			c.entryFeet[last] = foot
+		}
+	}
+	return c
+}
+
+// nodeComments returns every comment in the YAML tree n, in the order of the source.
+func nodeComments(n *yaml.Node) pclsyntax.TriviaList {
+	comments := slices.Concat(yamlComment(n.HeadComment), yamlComment(n.LineComment))
+	for _, child := range n.Content {
+		comments = slices.Concat(comments, nodeComments(child))
+	}
+	return slices.Concat(comments, yamlComment(n.FootComment))
+}
+
+// addComments adds comments before and after a top-level item of a program.
+func addComments(item model.BodyItem, head, foot pclsyntax.TriviaList) {
+	switch item := item.(type) {
+	case *model.Block:
+		if item.Tokens == nil {
+			item.Tokens = pclsyntax.NewBlockTokens(item.Type, item.Labels...)
+		}
+		item.Tokens.Type.LeadingTrivia = slices.Concat(head, item.Tokens.Type.LeadingTrivia)
+		item.Tokens.CloseBrace.TrailingTrivia = slices.Concat(item.Tokens.CloseBrace.TrailingTrivia, foot)
+	case *model.Attribute:
+		if item.Tokens == nil {
+			item.Tokens = pclsyntax.NewAttributeTokens(item.Name)
+		}
+		item.Tokens.Name.LeadingTrivia = slices.Concat(head, item.Tokens.Name.LeadingTrivia)
+		if item.Value != nil {
+			item.Value.SetTrailingTrivia(slices.Concat(item.Value.GetTrailingTrivia(), foot))
+		}
+	}
 }
 
 type importer struct {
@@ -89,6 +198,9 @@ type importer struct {
 	// passes unknown symbols through as scope traversals without diagnosing them — the
 	// snippet's eventual PCL binder is responsible for resolving (or rejecting) them.
 	snippet bool
+
+	// comments holds the comments of the template that are not on an entry of a template section.
+	comments templateComments
 }
 
 type packageInfo struct {
@@ -615,6 +727,11 @@ func (imp *importer) importExpr(node ast.Expr, hint schema.Type) (model.Expressi
 			e, ediags := imp.importExpr(v, eHint)
 			diags.Extend(ediags...)
 
+			if e != nil {
+				leading, foot := elementComments(v.Syntax())
+				setComments(e, leading, foot)
+			}
+
 			expressions = append(expressions, e)
 		}
 		return &model.TupleConsExpression{
@@ -647,6 +764,14 @@ func (imp *importer) importExpr(node ast.Expr, hint schema.Type) (model.Expressi
 
 			v, vdiags := imp.importExpr(kvp.Value, hint)
 			diags.Extend(vdiags...)
+
+			leading, foot := imp.entryComments(kvp.Key.Syntax(), kvp.Value.Syntax())
+			if k != nil {
+				setComments(k, leading, nil)
+			}
+			if v != nil {
+				setComments(v, nil, foot)
+			}
 
 			items = append(items, model.ObjectConsItem{Key: k, Value: v})
 		}
@@ -759,7 +884,7 @@ func (imp *importer) importConfig(kvp ast.ConfigMapEntry) (model.BodyItem, synta
 		Body: &model.Body{
 			Items: bodyItems,
 		},
-		Tokens: blockTokens(kvp.Key, config, "config", labels...),
+		Tokens: imp.blockTokens(kvp.Key, config, "config", labels...),
 	}
 	return configDef, nil
 }
@@ -859,20 +984,40 @@ func (imp *importer) importVariable(kvp ast.VariablesMapEntry, latestPkgInfo map
 			}
 		}
 	}
-	attr := &model.Attribute{
-		Name:   imp.variables[name].Name,
-		Value:  v,
-		Tokens: pclsyntax.NewAttributeTokens(imp.variables[name].Name),
+	return imp.entryAttribute(imp.variables[name].Name, v, kvp.Key, value), diags
+}
+
+// entryAttribute returns a PCL attribute that is imported from the YAML map entry with the given key and value. The
+// attribute carries the comments of the entry.
+func (imp *importer) entryAttribute(
+	name string, x model.Expression, key *ast.StringExpr, value interface{ Syntax() syntax.Node },
+) *model.Attribute {
+	leading, foot := imp.entryComments(key.Syntax(), value.Syntax())
+	attr := &model.Attribute{Name: name, Value: x, Tokens: pclsyntax.NewAttributeTokens(name)}
+	attr.Tokens.Name.LeadingTrivia = leading
+	if x != nil {
+		setComments(x, nil, foot)
 	}
-	attr.Tokens.Name.LeadingTrivia = entryComments(kvp.Key.Syntax(), value.Syntax())
-	return attr, diags
+	return attr
+}
+
+// setComments sets the comments that print before and after x. The formatter lays them out.
+func setComments(x model.Expression, leading, foot pclsyntax.TriviaList) {
+	if len(leading) > 0 {
+		x.SetLeadingTrivia(leading)
+	}
+	if len(foot) > 0 {
+		x.SetTrailingTrivia(foot)
+	}
 }
 
 // blockTokens returns the tokens of a PCL block that is imported from the YAML map entry with the given key and value.
 // The tokens carry the comments of the entry.
-func blockTokens(key *ast.StringExpr, value interface{ Syntax() syntax.Node }, typ string, labels ...string) *pclsyntax.BlockTokens {
+func (imp *importer) blockTokens(
+	key *ast.StringExpr, value interface{ Syntax() syntax.Node }, typ string, labels ...string,
+) *pclsyntax.BlockTokens {
 	tokens := pclsyntax.NewBlockTokens(typ, labels...)
-	tokens.Type.LeadingTrivia = entryComments(key.Syntax(), value.Syntax())
+	tokens.Type.LeadingTrivia, tokens.CloseBrace.TrailingTrivia = imp.entryComments(key.Syntax(), value.Syntax())
 	return tokens
 }
 
@@ -994,10 +1139,7 @@ func (imp *importer) importResource(kvp ast.ResourcesMapEntry, latestPkgInfo map
 		for _, kvp := range pm.Entries {
 			v, vdiags := imp.importExpr(kvp.Value, hints[kvp.Key.Value])
 			diags.Extend(vdiags...)
-			items = append(items, &model.Attribute{
-				Name:  kvp.Key.Value,
-				Value: v,
-			})
+			items = append(items, imp.entryAttribute(kvp.Key.Value, v, kvp.Key, kvp.Value))
 		}
 	} else if resource.Properties.Expr != nil {
 		// Else write out a literal object that refers to each known property in the resource indexed off the referred to symbol
@@ -1260,7 +1402,7 @@ func (imp *importer) importResource(kvp ast.ResourcesMapEntry, latestPkgInfo map
 		Type:   "resource",
 		Labels: labels,
 		Body:   &model.Body{Items: items},
-		Tokens: blockTokens(kvp.Key, resource, "resource", labels...),
+		Tokens: imp.blockTokens(kvp.Key, resource, "resource", labels...),
 	}
 
 	return r, diags
@@ -1278,7 +1420,7 @@ func (imp *importer) importOutput(kvp ast.PropertyMapEntry) (model.BodyItem, syn
 	return &model.Block{
 		Type:   "output",
 		Labels: []string{outputVar.Name},
-		Tokens: blockTokens(kvp.Key, kvp.Value, "output", outputVar.Name),
+		Tokens: imp.blockTokens(kvp.Key, kvp.Value, "output", outputVar.Name),
 		Body: &model.Body{
 			Items: []model.BodyItem{
 				&model.Attribute{
@@ -1392,6 +1534,8 @@ func (imp *importer) findStackReferences(node ast.Expr) {
 
 func (imp *importer) importTemplate(file *ast.TemplateDecl) (*model.Body, syntax.Diagnostics) {
 	var diags syntax.Diagnostics
+	imp.comments = newTemplateComments(file)
+
 	// Declare config variables, resources, and outputs.
 
 	for _, kvp := range append(file.Configuration.Entries, file.Config.Entries...) {
@@ -1503,6 +1647,11 @@ func (imp *importer) importTemplate(file *ast.TemplateDecl) (*model.Body, syntax
 	// preserves parameterization information.
 	packageItems := imp.importPackageDescriptors()
 	items = append(packageItems, items...)
+
+	if len(items) > 0 {
+		addComments(items[0], imp.comments.head, nil)
+		addComments(items[len(items)-1], nil, imp.comments.foot)
+	}
 
 	body := &model.Body{Items: items}
 	formatBody(body)
