@@ -12,6 +12,6 @@ go = "1.26.10"
 golangci-lint = "2.13.2"
 jq = "latest"
 pulumi = "latest"
-"ubi:pulumi/pulumictl" = "latest"
+"github:pulumi/pulumictl" = "latest"
 
 [plugins]
