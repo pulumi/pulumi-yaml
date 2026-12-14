@@ -196,6 +196,12 @@ var expectedFailures = map[string]string{
 	"provider-nested-construct-failure": "Added by v3.279.0: Wrapper reports a secondary 'waiting for RPCs: " +
 		"resource monitor shut down' error; the Go SDK's provider.Construct does not suppress " +
 		"pulumi-error-already-reported errors (only pulumi.Run does)",
+
+	"l2-quoted-names": "Added by v3.280.0: Cannot index into 'first' (type " +
+		"quoted-names:_my-module.v2/sub_3:-Resource_v1.x/thing-2); Index property access is only " +
+		"allowed on Maps and Lists",
+	"l2-resource-failure-source-context": "Added by v3.280.0: the source context of a failed resource " +
+		"points at pkg/pulumiyaml/run.go, not at the resource in Main.yaml",
 }
 
 // Add test names here that are expected to fail the converter (eject) round-trip test.
