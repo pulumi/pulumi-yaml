@@ -202,6 +202,9 @@ var expectedFailures = map[string]string{
 		"allowed on Maps and Lists",
 	"l2-resource-failure-source-context": "Added by v3.280.0: the source context of a failed resource " +
 		"points at pkg/pulumiyaml/run.go, not at the resource in Main.yaml",
+
+	"l1-config-missing": "Added by v3.281.0: YAML reports \"missing required configuration variable 'plain'; " +
+		"run `pulumi config` to set\", without the project namespace or the `pulumi config set` command",
 }
 
 // Add test names here that are expected to fail the converter (eject) round-trip test.
