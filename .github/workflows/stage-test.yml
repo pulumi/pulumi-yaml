@@ -40,16 +40,6 @@ on:
         default: false
         required: false
         type: boolean
-    secrets:
-      PULUMI_ACCESS_TOKEN: {required: false}
-      AWS_ACCESS_KEY_ID: {required: false}
-      AWS_SECRET_ACCESS_KEY: {required: false}
-      AWS_CI_ROLE_ARN: {required: false}
-      ARM_CLIENT_ID: {required: false}
-      ARM_CLIENT_SECRET: {required: false}
-      ARM_SUBSCRIPTION_ID: {required: false}
-      ARM_TENANT_ID: {required: false}
-      CODECOV_TOKEN: {required: false}
 
 env:
   PULUMI_LIVE_TEST: ${{ inputs.live-test }}
@@ -111,9 +101,9 @@ jobs:
         # Skip on dry-run
         if: ${{ inputs.live-test }}
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-access-key-id: ${{ steps.esc-secrets.outputs.AWS_ACCESS_KEY_ID }}
           aws-region: ${{ env.AWS_REGION }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-secret-access-key: ${{ steps.esc-secrets.outputs.AWS_SECRET_ACCESS_KEY }}
           role-duration-seconds: 3600
           role-session-name: pulumi-yaml@githubActions
           role-to-assume: ${{ steps.esc-secrets.outputs.AWS_CI_ROLE_ARN }}
