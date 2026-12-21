@@ -1,4 +1,0 @@
-component: runtime
-kind: dependencies
-body: Update github.com/pulumi/pulumi-cloud-sdk/go to v1.20261215.1044
-time: 2026-12-15T23:42:27.314549515Z
